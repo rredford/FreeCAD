@@ -633,6 +633,11 @@ private:
     std::vector<double*> DrivenParameters;  // with memory allocation
     std::vector<double*> FixParameters;     // with memory allocation
     std::vector<double> MoveParameters, InitParameters;
+    /// Position parameters of the whole geometries being moved, with their values at initMove.
+    /// A relative move shifts them by the move vector before solving, so the solver starts from
+    /// the rigidly moved shape instead of trying to reach it from far away (which, for a large
+    /// mouse step, can converge to a deformed or flipped solution of an under-constrained sketch).
+    std::vector<std::pair<double*, double>> RigidMoveParameters;
     std::vector<GCS::Point> Points;
     std::vector<GCS::Line> Lines;
     std::vector<GCS::Arc> Arcs;
