@@ -5537,11 +5537,18 @@ GCS::SolveStatus Sketch::moveGeometries(
             MoveParameters[i] = InitParameters[i] + toPoint.x;
             MoveParameters[i + 1] = InitParameters[i + 1] + toPoint.y;
         }
-        // Start the solver from the rigidly moved shape: x and y parameters come in pairs
+        // Start the solver from the rigidly moved shape: x and y parameters come in pairs.
+        // Each solve first restores the reference saved at initMove, so the shifted values
+        // must go into that reference, not only into the parameters.
+        std::vector<std::pair<double*, double>> shifted;
+        shifted.reserve(RigidMoveParameters.size());
         for (size_t i = 0; i + 1 < RigidMoveParameters.size(); i += 2) {
-            *RigidMoveParameters[i].first = RigidMoveParameters[i].second + toPoint.x;
-            *RigidMoveParameters[i + 1].first = RigidMoveParameters[i + 1].second + toPoint.y;
+            shifted.emplace_back(RigidMoveParameters[i].first,
+                                 RigidMoveParameters[i].second + toPoint.x);
+            shifted.emplace_back(RigidMoveParameters[i + 1].first,
+                                 RigidMoveParameters[i + 1].second + toPoint.y);
         }
+        GCSsys.setReferenceValues(shifted);
     }
     else {
         size_t i = 0;
