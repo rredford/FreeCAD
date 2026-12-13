@@ -21,6 +21,7 @@
 
 #include <cmath>
 #include <iostream>
+#include <set>
 
 #include <BRepBuilderAPI_MakeWire.hxx>
 #include <BRep_Builder.hxx>
@@ -5377,6 +5378,49 @@ int Sketch::initMove(const std::vector<GeoElementId>& geoEltIds)
 
     InitParameters = MoveParameters;
 
+    // Collect the position parameters of the whole geometries being moved (see moveGeometries)
+    RigidMoveParameters.clear();
+    std::set<double*> seen;
+    auto addPoint = [&](const GCS::Point& p) {
+        for (double* v : {p.x, p.y}) {
+            if (v && seen.insert(v).second) {
+                RigidMoveParameters.emplace_back(v, *v);
+            }
+        }
+    };
+    for (auto& pair : geoEltIds) {
+        if (pair.Pos != PointPos::none) {
+            continue;  // only whole geometries move rigidly
+        }
+        const GeoDef& g = Geoms[checkGeoId(pair.GeoId)];
+        for (int id : {g.startPointId, g.midPointId, g.endPointId}) {
+            if (id >= 0) {
+                addPoint(Points[id]);
+            }
+        }
+        switch (g.type) {
+            case Ellipse:
+                addPoint(Ellipses[g.index].focus1);
+                break;
+            case ArcOfEllipse:
+                addPoint(ArcsOfEllipse[g.index].focus1);
+                break;
+            case ArcOfHyperbola:
+                addPoint(ArcsOfHyperbola[g.index].focus1);
+                break;
+            case ArcOfParabola:
+                addPoint(ArcsOfParabola[g.index].focus1);
+                break;
+            case BSpline:
+                for (const GCS::Point& p : BSplines[g.index].poles) {
+                    addPoint(p);
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
     GCSsys.initSolution();
     isInitMove = true;
 
@@ -5492,6 +5536,11 @@ GCS::SolveStatus Sketch::moveGeometries(
         for (size_t i = 0; i < MoveParameters.size() - 1; i += 2) {
             MoveParameters[i] = InitParameters[i] + toPoint.x;
             MoveParameters[i + 1] = InitParameters[i + 1] + toPoint.y;
+        }
+        // Start the solver from the rigidly moved shape: x and y parameters come in pairs
+        for (size_t i = 0; i + 1 < RigidMoveParameters.size(); i += 2) {
+            *RigidMoveParameters[i].first = RigidMoveParameters[i].second + toPoint.x;
+            *RigidMoveParameters[i + 1].first = RigidMoveParameters[i + 1].second + toPoint.y;
         }
     }
     else {
