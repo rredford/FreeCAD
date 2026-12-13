@@ -5306,7 +5306,22 @@ void System::identifyDependentParameters(
     // int constrNum = SqrJ.rows(); // this is the other way around than for the transposed J
     // int paramsNum = SqrJ.cols();
 
-    eliminateNonZerosOverPivotInUpperTriangularMatrix(Rparams, rank);
+    // Only the columns rank..cols-1 of Rparams are read below. Full Gauss-Jordan elimination
+    // above the pivots (eliminateNonZerosOverPivotInUpperTriangularMatrix) costs
+    // O(rank^2 * cols) and takes many seconds on large sketches, although it leaves in exactly
+    // those columns D * R11^-1 * R12, with D = diag(R11). Compute that block directly with one
+    // triangular solve: O(rank^2 * (cols - rank)), i.e. nothing at all when the sketch is fully
+    // constrained, and small when few degrees of freedom are left.
+    const int cols = static_cast<int>(Rparams.cols());
+    if (rank > 0 && cols > rank) {
+        Eigen::MatrixXd X = Rparams.topLeftCorner(rank, rank)
+                                .triangularView<Eigen::Upper>()
+                                .solve(Rparams.block(0, rank, rank, cols - rank));
+        for (int row = 0; row < rank; ++row) {
+            X.row(row) *= Rparams(row, row);
+        }
+        Rparams.block(0, rank, rank, cols - rank) = X;
+    }
 
 #ifdef _GCS_DEBUG
     if (!silent) {
