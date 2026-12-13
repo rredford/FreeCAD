@@ -616,6 +616,10 @@ public:
     void evaluateDrivenConstraints();
 
     void undoSolution();
+    /// Sets the values that the next solves start from for the given parameters, both in the
+    /// parameters themselves and in the stored reference that each solve restores first.
+    /// Parameters that are not part of the system are only set.
+    void setReferenceValues(const std::vector<std::pair<double*, double>>& values);
     // FIXME: looks like XconvergenceFine is not the solver precision, at least in DogLeg
     // solver.
     //  Note: Yes, every solver has a different way of interpreting precision

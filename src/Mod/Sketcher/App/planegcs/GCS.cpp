@@ -4720,6 +4720,27 @@ void System::undoSolution()
     restoreReference();
 }
 
+void System::setReferenceValues(const std::vector<std::pair<double*, double>>& values)
+{
+    auto set = [this](double* param, double value) {
+        *param = value;
+        auto it = pIndex.find(param);
+        if (it != pIndex.end() && it->second >= 0 && size_t(it->second) < reference.size()) {
+            reference[it->second] = value;
+        }
+    };
+    for (const auto& [param, value] : values) {
+        set(param, value);
+        // A parameter merged into another by an equality constraint is solved through that one
+        for (const auto& reductionmap : reductionmaps) {
+            auto it = reductionmap.find(param);
+            if (it != reductionmap.end() && it->second != param) {
+                set(it->second, value);
+            }
+        }
+    }
+}
+
 void System::makeReducedJacobian(
     Eigen::MatrixXd& J,
     std::map<int, int>& jacobianconstraintmap,

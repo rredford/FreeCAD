@@ -20,7 +20,7 @@
 ################################################################################
 
 
-import os, re, tempfile, unittest, zipfile
+import math, os, re, tempfile, unittest, zipfile
 import FreeCAD, Part, Sketcher
 from Part import Precision
 
@@ -472,6 +472,46 @@ class TestSketcherSolver(unittest.TestCase):
         ActiveSketch.solve()
         self.assertTrue(status == 0)  # no redundants/conflicts/convergence issues
         FreeCAD.closeDocument(self.Doc3.Name)
+
+    def testLargeRelativeMoveKeepsShape(self):
+        # Moving whole geometries by a large relative offset in one step must translate them,
+        # not deform the under-constrained sketch (lengths and radii must stay the same).
+        sketch = self.Doc.addObject("Sketcher::SketchObject", "SketchLargeMove")
+        corners = [(0, 60), (100, 60), (100, 0), (0, 0)]
+        for i in range(4):
+            a, b = corners[i], corners[(i + 1) % 4]
+            sketch.addGeometry(Part.LineSegment(App.Vector(*a, 0), App.Vector(*b, 0)))
+        for i in range(4):
+            sketch.addConstraint(Sketcher.Constraint("Coincident", i, 2, (i + 1) % 4, 1))
+        for i in (0, 2):
+            sketch.addConstraint(Sketcher.Constraint("Horizontal", i))
+        for i in (1, 3):
+            sketch.addConstraint(Sketcher.Constraint("Vertical", i))
+        self.Doc.recompute()
+        sketch.fillet(0, 2, 8.0, True, True, False)  # fillet, corner kept as construction
+        sketch.fillet(2, 2, 6.0, True, True, True)  # chamfer, corner kept as construction
+        self.Doc.recompute()
+        count = sketch.GeometryCount
+        # a free line attached to the shape but not moved with it
+        lead = sketch.addGeometry(
+            Part.LineSegment(App.Vector(-40, -30, 0), sketch.Geometry[3].StartPoint)
+        )
+        sketch.addConstraint(Sketcher.Constraint("Coincident", lead, 2, 3, 1))
+        self.Doc.recompute()
+
+        def sizes():
+            return [
+                g.Radius if hasattr(g, "Radius") else g.length() for g in sketch.Geometry[:count]
+            ]
+
+        before = sizes()
+        for k in range(12):
+            angle = k * math.pi / 6
+            offset = App.Vector(60 * math.cos(angle), 60 * math.sin(angle), 0)
+            sketch.moveGeometries([(i, 0) for i in range(count)], offset, True)
+            for b, a in zip(before, sizes()):
+                self.assertAlmostEqual(b, a, places=6)
+        self.assertEqual(sketch.solve(), 0)
 
     def testMissingVerticalHorizontalConstraints(self):
         """Validation must not duplicate existing constraints (issue #21396)."""
