@@ -19,6 +19,9 @@
  *                                                                            *
  ******************************************************************************/
 
+#include <algorithm>
+#include <cmath>
+
 #include <Inventor/nodes/SoCoordinate3.h>
 #include <Inventor/nodes/SoFont.h>
 #include <Inventor/nodes/SoGroup.h>
@@ -189,8 +192,13 @@ void EditModeInformationOverlayCoinConverter::calculate(
             auto knots = spline->getKnots();
             auto mults = spline->getMultiplicities();
 
-            const int ndivPerPiece = 64;  // heuristic of number of division to fill in
-            const int ndiv = ndivPerPiece * (knots.size() - 1);
+            // 16 teeth per pole (64 for few poles), spread over the polynomial pieces. A fixed 64 per
+            // piece gave splines with many knots so many teeth that they fill in solid and are slow
+            // to compute and draw.
+            const int npieces = static_cast<int>(knots.size()) - 1;
+            const int nteeth = poles.size() > 4 ? static_cast<int>(poles.size()) * 16 : 64;
+            const int ndivPerPiece = std::max(2, (nteeth + npieces - 1) / npieces);
+            const int ndiv = ndivPerPiece * npieces;
 
             std::vector<Base::Vector3d> pointatcurvelist;
             std::vector<double> curvaturelist;
@@ -242,14 +250,33 @@ void EditModeInformationOverlayCoinConverter::calculate(
                 }
             }
 
+            // Each comb is scaled on its own: its longest tooth is half the largest distance from the
+            // spline to the centre of its poles. One scale shared by all B-splines (the largest)
+            // gave other splines teeth many times the size of the sketch, which covered the view and
+            // made redrawing slow.
+            Base::Vector3d midp(0, 0, 0);
+            for (const auto& pole : poles) {
+                midp += pole;
+            }
+            midp /= poles.size();
+
+            double maxcurv = 0;
+            double maxdisttocenterofmass = 0;
+            for (int i = 0; i < ndiv; i++) {
+                maxcurv = std::max(maxcurv, std::abs(curvaturelist[i]));
+                maxdisttocenterofmass = std::max(
+                    maxdisttocenterofmass,
+                    (pointatcurvelist[i] - midp).Length()
+                );
+            }
+            const double combscale = maxcurv > 0 ? 0.5 * maxdisttocenterofmass / maxcurv : 0;
+
             std::vector<Base::Vector3d> pointatcomblist;
             pointatcomblist.reserve(ndiv);
 
             for (int i = 0; i < ndiv; i++) {
                 pointatcomblist.emplace_back(
-                    pointatcurvelist[i]
-                    - overlayParameters.currentBSplineCombRepresentationScale * curvaturelist[i]
-                        * normallist[i]
+                    pointatcurvelist[i] - combscale * curvaturelist[i] * normallist[i]
                 );
             }
 
