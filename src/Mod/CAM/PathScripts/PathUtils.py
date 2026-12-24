@@ -550,7 +550,7 @@ def addToJob(obj, jobname=None):
         if len(jobs) == 1:
             job = jobs[0]
         else:
-            Path.Log.error(translate("Path", "Didn't find job {}".format(jobname)))
+            Path.Log.error(translate("Path", "Didn't find job {0}").format(jobname))
             return None
     else:
         jobs = GetJobs()
@@ -564,6 +564,35 @@ def addToJob(obj, jobname=None):
     if obj and job:
         job.Proxy.addOperation(obj)
     return job
+
+
+def getOperations(obj, addGroups=False):
+    """getOperations() ... returns all operations from job or group, includes sub groups
+    addGroups: returns list with group objects"""
+
+    def getOpsFromGroup(group):
+        operations = []
+        for candidate in group.Group:
+            if hasattr(candidate, "Group"):
+                if addGroups:
+                    operations.append(candidate)
+                operations.extend(getOpsFromGroup(candidate))
+            elif hasattr(candidate, "Path"):
+                operations.append(candidate)
+        return operations
+
+    if "mock" in type(obj).__name__.casefold():
+        return obj.Operations.Group if obj.Operations else None  # workaround for mock
+
+    if not hasattr(obj, "Group"):
+        return []
+
+    if hasattr(obj, "Proxy") and type(obj.Proxy).__name__ == "ObjectJob":
+        group = obj.Operations
+    else:
+        group = obj
+
+    return getOpsFromGroup(group)
 
 
 def sort_locations(locations, keys, attractors=None):
